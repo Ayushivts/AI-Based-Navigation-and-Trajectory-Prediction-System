@@ -7,66 +7,48 @@ from sklearn.preprocessing import MinMaxScaler
 # LOAD DATASET
 # =========================
 
-df = pd.read_csv("trajectory_data.csv")
+data = np.load("scaled_data.npy")
 
-print("Original Data:")
-print(df.head())
+data = data[::50]
+
+print(data.shape)
 
 # =========================
 # NORMALIZE DATA
 # =========================
-
-scaler = MinMaxScaler()
-
-scaled_data = scaler.fit_transform(df)
-
-print("\nScaled Data Shape:")
-print(scaled_data.shape)
-
-# =========================
-# CREATE SEQUENCES
-# =========================
-
-past_steps = 300
-future_steps = 300
+INPUT_STEPS = 300
+OUTPUT_STEPS = 600
 
 X = []
-y = []
+Y = []
 
-for i in range(len(scaled_data) - past_steps - future_steps):
+for i in range(
+    len(data)
+    - INPUT_STEPS
+    - OUTPUT_STEPS
+):
 
-    # Past sequence
     X.append(
-        scaled_data[i:i+past_steps]
+        data[
+            i:i+INPUT_STEPS
+        ]
     )
 
-    # Future sequence
-    y.append(
-        scaled_data[
-            i+past_steps :
-            i+past_steps+future_steps,
-            0:2
+    Y.append(
+        data[
+            i+INPUT_STEPS:
+            i+INPUT_STEPS+OUTPUT_STEPS,
+            [13,14]
         ]
     )
 
 X = np.array(X)
-y = np.array(y)
-
-# =========================
-# PRINT SHAPES
-# =========================
-
-print("\nInput Shape:")
-print(X.shape)
-
-print("\nOutput Shape:")
-print(y.shape)
-
-# =========================
-# SAVE FILES
-# =========================
+Y = np.array(Y)
 
 np.save("X.npy", X)
-np.save("y.npy", y)
+np.save("Y.npy", Y)
+
+print(X.shape)
+print(Y.shape)
 
 print("\nSequences Saved Successfully!")

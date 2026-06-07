@@ -1,73 +1,59 @@
 import os
 import pandas as pd
+import numpy as np
+from sklearn.preprocessing import MinMaxScaler
+import joblib
 
 # ====================================
 # LOAD AIS DATASET
 # ====================================
 
 df = pd.read_csv(
-    "dataset/nari_dynamic.csv"
+    "dataset/maritime_navigation_dataset.csv"
 )
 
-# ====================================
-# PRINT COLUMNS
-# ====================================
-
-print(df.columns)
-
-# ====================================
-# SELECT REQUIRED COLUMNS
-# ====================================
-
-df = df[
-    [
-        'sourcemmsi',
-        'lon',
-        'lat',
-        'speedoverground',
-        'courseoverground',
-        'trueheading',
-        't'
-    ]
+features = [
+    "depth",
+    "roll",
+    "pitch",
+    "yaw",
+    "u",
+    "v",
+    "w",
+    "p",
+    "q",
+    "r",
+    "rudder",
+    "stern_plane",
+    "rpm",
+    "ins_x",
+    "ins_y",
+    "current_x",
+    "current_y",
+    "ax",
+    "ay",
+    "az"
 ]
 
-# ====================================
-# REMOVE MISSING VALUES
-# ====================================
+df = df[features]
 
-df = df.dropna()
+scaler = MinMaxScaler()
 
-# ====================================
-# SORT BY TIME
-# ====================================
+scaled_data = scaler.fit_transform(df)
 
-df = df.sort_values(by='t')
-
-# ====================================
-# RENAME COLUMNS
-# ====================================
-
-df.columns = [
-    'mmsi',
-    'lon',
-    'lat',
-    'speed',
-    'course',
-    'heading',
-    'timestamp'
-]
-
-# ====================================
-# SAVE CLEAN DATASET
-# ====================================
-
-df.to_csv(
-    "ship_trajectory_data.csv",
-    index=False
+joblib.dump(
+    scaler,
+    "scaler.save"
 )
 
-print("\nDataset Prepared Successfully!")
+import numpy as np
 
+np.save(
+    "scaled_data.npy",
+    scaled_data
+)
+
+print("Dataset Prepared")
 print(df.head())
 # # Path to OXTS data folder
 # folder_path = r"E:.\dataset\nari_dynamic.csv"

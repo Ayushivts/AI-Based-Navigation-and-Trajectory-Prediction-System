@@ -50,7 +50,13 @@ features = [
     "ay",
     "az",
 
-    "ins_error"
+    "ins_error",
+
+    "sonar_detected",
+    "obstacle_distance",
+    "obstacle_radius",
+    "obstacle_bearing",
+    "sonar_confidence"
 ]
 
 df = df[features]

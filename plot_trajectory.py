@@ -2,6 +2,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import matplotlib.pyplot as plt
+from matplotlib.patches import Circle
 
 from sklearn.metrics import (
     mean_squared_error,
@@ -97,6 +98,63 @@ with torch.no_grad():
     )
 
 predicted_future = predicted_future.numpy()[0]
+
+obstacle_x = 0.55
+obstacle_y = 0.80
+
+obstacle_radius = 0.05
+
+SAFE_MARGIN = 0.03
+
+# =====================================
+# COLLISION FUNCTION
+# =====================================
+
+def collision(point):
+
+    distance = np.sqrt(
+        (point[0] - obstacle_x)**2 +
+        (point[1] - obstacle_y)**2
+    )
+
+    return distance < (
+        obstacle_radius +
+        SAFE_MARGIN
+    )
+
+# =====================================
+# ROUTE REPLANNING
+# =====================================
+
+safe_route = []
+
+for point in predicted_future:
+
+    if collision(point):
+
+        new_point = np.array([
+
+            obstacle_x +
+            obstacle_radius +
+            SAFE_MARGIN,
+
+            obstacle_y +
+            obstacle_radius +
+            SAFE_MARGIN
+
+        ])
+
+        safe_route.append(
+            new_point
+        )
+
+    else:
+
+        safe_route.append(point)
+
+safe_route = np.array(
+    safe_route
+)
 
 # =========================
 # INS DRIFT SIMULATION
@@ -196,11 +254,19 @@ plt.plot(
 )
 
 plt.plot(
-    predicted_future[:,1],
     predicted_future[:,0],
+    predicted_future[:,1],
     'r',
     linewidth=2,
-    label="AI Predicted Route"
+    label='Predicted Route'
+)
+
+plt.plot(
+    safe_route[:,0],
+    safe_route[:,1],
+    'orange',
+    linewidth=3,
+    label='Safe Route'
 )
 
 plt.xlabel("Longitude")
@@ -210,11 +276,31 @@ plt.title(
     "GPS-Denied Maritime Navigation"
 )
 
+circle = Circle(
+
+    (obstacle_x, obstacle_y),
+
+    obstacle_radius,
+
+    color='black',
+
+    fill=False,
+
+    linewidth=3,
+
+    label='Obstacle'
+
+)
+
+plt.gca().add_patch(
+    circle
+)
+
 plt.legend()
 plt.grid(True)
 
 plt.savefig(
-    "trajectory_comparison.png",
+    "evaluation_comparison.png",
     dpi=300
 )
 

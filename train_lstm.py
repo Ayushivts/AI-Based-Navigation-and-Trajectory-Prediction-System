@@ -101,7 +101,7 @@ class LSTMModel(nn.Module):
         super().__init__()
 
         self.lstm = nn.LSTM(
-            input_size=25,
+            input_size=30,
             hidden_size=128,
             num_layers=2,
             batch_first=True

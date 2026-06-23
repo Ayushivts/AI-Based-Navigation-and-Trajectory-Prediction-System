@@ -12,27 +12,45 @@ df = pd.read_csv(
     "dataset/maritime_navigation_dataset.csv"
 )
 
+print(df["yaw"].min())
+print(df["yaw"].max())
+
 features = [
+    "x",
+    "y",
+
     "depth",
     "roll",
     "pitch",
     "yaw",
+
     "u",
     "v",
     "w",
+
     "p",
     "q",
     "r",
-    "rudder",
-    "stern_plane",
-    "rpm",
+
+    "speed",
+
     "ins_x",
     "ins_y",
+
+    "ins_heading",
+    "ins_depth",
+
     "current_x",
     "current_y",
+
+    "current_speed",
+    "current_direction",
+
     "ax",
     "ay",
-    "az"
+    "az",
+
+    "ins_error"
 ]
 
 df = df[features]
@@ -55,44 +73,3 @@ np.save(
 
 print("Dataset Prepared")
 print(df.head())
-# # Path to OXTS data folder
-# folder_path = r"E:.\dataset\nari_dynamic.csv"
-
-# data = []
-
-# files = sorted(os.listdir(folder_path))
-
-# for file in files:
-
-#     file_path = os.path.join(folder_path, file)
-
-#     with open(file_path, 'r') as f:
-
-#         values = f.readline().split()
-
-#         lat = float(values[0])
-#         lon = float(values[1])
-#         yaw = float(values[5])
-
-#         vf = float(values[8])
-
-#         ax = float(values[11])
-#         ay = float(values[12])
-#         az = float(values[13])
-
-#         data.append([lat, lon, yaw, vf, ax, ay, az])
-
-# df = pd.DataFrame(data,
-#                   columns=[
-#                       'lat',
-#                       'lon',
-#                       'yaw',
-#                       'vf',
-#                       'ax',
-#                       'ay',
-#                       'az'
-#                   ])
-
-# df.to_csv("trajectory_data.csv", index=False)
-
-# print(df.head())

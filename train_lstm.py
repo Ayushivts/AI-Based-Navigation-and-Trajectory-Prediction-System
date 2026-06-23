@@ -2,89 +2,115 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from torch.utils.data import TensorDataset, DataLoader
+from torch.utils.data import Dataset
+from torch.utils.data import DataLoader
+
 from sklearn.model_selection import train_test_split
 
-# =========================
+# =====================================
 # LOAD DATA
-# =========================
+# =====================================
 
-X = np.load("X.npy")
-y = np.load("y.npy")
+print("Loading dataset...")
 
-print("X shape:", X.shape)
-print("y shape:", y.shape)
+X = np.load("X.npy", mmap_mode="r")
+Y = np.load("Y.npy", mmap_mode="r")
 
-# =========================
+print("X Shape:", X.shape)
+print("Y Shape:", Y.shape)
+
+# =====================================
 # TRAIN TEST SPLIT
-# =========================
+# =====================================
 
-X_train, X_test, y_train, y_test = train_test_split(
-    X,
-    y,
+indices = np.arange(len(X))
+
+train_idx, test_idx = train_test_split(
+    indices,
     test_size=0.2,
     random_state=42
 )
 
-print("Training Samples:", X_train.shape[0])
-print("Testing Samples:", X_test.shape[0])
-# =========================
-# CONVERT TO TENSORS
-# =========================
+# =====================================
+# CUSTOM DATASET
+# =====================================
 
-X_train = torch.tensor(
-    X_train,
-    dtype=torch.float32
+class NavigationDataset(Dataset):
+
+    def __init__(self, X, Y, indices):
+        self.X = X
+        self.Y = Y
+        self.indices = indices
+
+    def __len__(self):
+        return len(self.indices)
+
+    def __getitem__(self, idx):
+
+        real_idx = self.indices[idx]
+
+        x = torch.tensor(
+            self.X[real_idx],
+            dtype=torch.float32
+        )
+
+        y = torch.tensor(
+            self.Y[real_idx],
+            dtype=torch.float32
+        )
+
+        return x, y
+
+
+train_dataset = NavigationDataset(
+    X,
+    Y,
+    train_idx
 )
 
-y_train = torch.tensor(
-    y_train,
-    dtype=torch.float32
+test_dataset = NavigationDataset(
+    X,
+    Y,
+    test_idx
 )
 
-X_test = torch.tensor(
-    X_test,
-    dtype=torch.float32
-)
+# =====================================
+# DATALOADERS
+# =====================================
 
-y_test = torch.tensor(
-    y_test,
-    dtype=torch.float32
-)
-# =========================
-# CREATE DATALOADER
-# =========================
-
-train_dataset = TensorDataset(
-    X_train,
-    y_train
-)
-
-
-loader = DataLoader(
+train_loader = DataLoader(
     train_dataset,
     batch_size=8,
     shuffle=True
 )
 
-# =========================
-# DEFINE MODEL
-# =========================
+test_loader = DataLoader(
+    test_dataset,
+    batch_size=8,
+    shuffle=False
+)
 
-class TrajectoryLSTM(nn.Module):
+# =====================================
+# MODEL
+# =====================================
+
+class LSTMModel(nn.Module):
 
     def __init__(self):
 
         super().__init__()
 
         self.lstm = nn.LSTM(
-            input_size=7,
-            hidden_size=64,
+            input_size=25,
+            hidden_size=128,
             num_layers=2,
             batch_first=True
         )
 
-        self.fc = nn.Linear(64, 600)
+        self.fc = nn.Linear(
+            128,
+            1200
+        )
 
     def forward(self, x):
 
@@ -94,19 +120,27 @@ class TrajectoryLSTM(nn.Module):
 
         out = self.fc(out)
 
-        out = out.view(-1, 300, 2)
+        out = out.view(
+            -1,
+            600,
+            2
+        )
 
         return out
 
-# =========================
-# CREATE MODEL
-# =========================
 
-model = TrajectoryLSTM()
+device = torch.device(
+    "cuda" if torch.cuda.is_available()
+    else "cpu"
+)
 
-# =========================
+print("Using Device:", device)
+
+model = LSTMModel().to(device)
+
+# =====================================
 # LOSS + OPTIMIZER
-# =========================
+# =====================================
 
 criterion = nn.MSELoss()
 
@@ -115,23 +149,28 @@ optimizer = torch.optim.Adam(
     lr=0.001
 )
 
-# =========================
-# TRAINING LOOP
-# =========================
+# =====================================
+# TRAINING
+# =====================================
 
-epochs = 100
+EPOCHS = 20
 
-for epoch in range(epochs):
+for epoch in range(EPOCHS):
 
-    total_loss = 0
+    model.train()
 
-    for batch_X, batch_y in loader:
+    running_loss = 0
 
-        predictions = model(batch_X)
+    for batch_X, batch_Y in train_loader:
+
+        batch_X = batch_X.to(device)
+        batch_Y = batch_Y.to(device)
+
+        pred = model(batch_X)
 
         loss = criterion(
-            predictions,
-            batch_y
+            pred,
+            batch_Y
         )
 
         optimizer.zero_grad()
@@ -140,35 +179,55 @@ for epoch in range(epochs):
 
         optimizer.step()
 
-        total_loss += loss.item()
+        running_loss += loss.item()
+
+    train_loss = (
+        running_loss /
+        len(train_loader)
+    )
+
+    # ====================
+    # VALIDATION
+    # ====================
+
+    model.eval()
+
+    val_loss = 0
+
+    with torch.no_grad():
+
+        for batch_X, batch_Y in test_loader:
+
+            batch_X = batch_X.to(device)
+            batch_Y = batch_Y.to(device)
+
+            pred = model(batch_X)
+
+            loss = criterion(
+                pred,
+                batch_Y
+            )
+
+            val_loss += loss.item()
+
+    val_loss = (
+        val_loss /
+        len(test_loader)
+    )
 
     print(
-        f"Epoch {epoch+1}/{epochs}, "
-        f"Loss: {total_loss:.6f}"
-    )
-# =========================
-# TEST EVALUATION
-# =========================
-
-model.eval()
-
-with torch.no_grad():
-
-    test_predictions = model(X_test)
-
-    test_loss = criterion(
-        test_predictions,
-        y_test
+        f"Epoch {epoch+1}/{EPOCHS} | "
+        f"Train Loss: {train_loss:.6f} | "
+        f"Val Loss: {val_loss:.6f}"
     )
 
-print("\nTest Loss:", test_loss.item())
-# =========================
+# =====================================
 # SAVE MODEL
-# =========================
+# =====================================
 
 torch.save(
     model.state_dict(),
-    "trajectory_model.pth"
+    "navigation_model.pth"
 )
 
 print("\nModel Saved Successfully!")

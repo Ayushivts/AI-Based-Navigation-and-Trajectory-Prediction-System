@@ -11,7 +11,8 @@ data = np.load("scaled_data.npy")
 
 data = data[::50]
 
-print(data.shape)
+print("Before:", np.load("scaled_data.npy").shape)
+print("After :", data.shape)
 
 # =========================
 # NORMALIZE DATA
@@ -38,12 +39,13 @@ for i in range(
         data[
             i+INPUT_STEPS:
             i+INPUT_STEPS+OUTPUT_STEPS,
-            [13,14]
+            [0,1]
         ]
     )
 
 X = np.array(X)
 Y = np.array(Y)
+
 
 np.save("X.npy", X)
 np.save("Y.npy", Y)

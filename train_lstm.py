@@ -93,8 +93,30 @@ test_loader = DataLoader(
 # =====================================
 # MODEL
 # =====================================
+class Attention(nn.Module):
 
-class LSTMModel(nn.Module):
+    def __init__(self, hidden_dim):
+
+        super().__init__()
+
+        self.attn = nn.Linear(hidden_dim * 2, 1)
+
+    def forward(self, outputs):
+
+        weights = torch.softmax(
+            self.attn(outputs),
+            dim=1
+        )
+
+        context = torch.sum(
+            weights * outputs,
+            dim=1
+        )
+
+        return context
+
+
+class BiLSTMAttention(nn.Module):
 
     def __init__(self):
 
@@ -104,27 +126,41 @@ class LSTMModel(nn.Module):
             input_size=30,
             hidden_size=128,
             num_layers=2,
-            batch_first=True
+            batch_first=True,
+            bidirectional=True
         )
 
-        self.fc = nn.Linear(
-            128,
+        self.attention = Attention(128)
+
+        self.fc1 = nn.Linear(
+            256,
+            512
+        )
+
+        self.relu = nn.ReLU()
+
+        self.dropout = nn.Dropout(0.3)
+
+        self.fc2 = nn.Linear(
+            512,
             1200
         )
 
     def forward(self, x):
 
-        out, _ = self.lstm(x)
+        outputs, _ = self.lstm(x)
 
-        out = out[:, -1, :]
+        context = self.attention(outputs)
 
-        out = self.fc(out)
+        out = self.fc1(context)
 
-        out = out.view(
-            -1,
-            600,
-            2
-        )
+        out = self.relu(out)
+
+        out = self.dropout(out)
+
+        out = self.fc2(out)
+
+        out = out.view(-1, 600, 2)
 
         return out
 
@@ -136,7 +172,7 @@ device = torch.device(
 
 print("Using Device:", device)
 
-model = LSTMModel().to(device)
+model = BiLSTMAttention().to(device)
 
 # =====================================
 # LOSS + OPTIMIZER

@@ -2,68 +2,98 @@ import numpy as np
 import torch
 import torch.nn as nn
 import matplotlib.pyplot as plt
-from matplotlib.patches import Circle
+from sklearn.metrics import mean_squared_error
+from sklearn.metrics import mean_absolute_error
 
-from sklearn.metrics import (
-    mean_squared_error,
-    mean_absolute_error
-)
+from sonar_obstacles import SonarSensor
+from route_planning import replan_route
+sonar = SonarSensor()
 
-# =========================
+
+# =====================================
 # LOAD DATA
-# =========================
+# =====================================
 
 X = np.load("X.npy")
 Y = np.load("Y.npy")
 
-print("X Shape:", X.shape)
-print("Y Shape:", Y.shape)
+print("X:", X.shape)
+print("Y:", Y.shape)
 
-# =========================
+
+# =====================================
 # MODEL
-# =========================
+# =====================================
 
-INPUT_FEATURES = X.shape[2]
+class Attention(nn.Module):
 
-class TrajectoryLSTM(nn.Module):
+    def __init__(self, hidden_dim):
+
+        super().__init__()
+
+        self.attn = nn.Linear(hidden_dim * 2, 1)
+
+    def forward(self, outputs):
+
+        weights = torch.softmax(
+            self.attn(outputs),
+            dim=1
+        )
+
+        context = torch.sum(
+            weights * outputs,
+            dim=1
+        )
+
+        return context
+
+
+class BiLSTMAttention(nn.Module):
 
     def __init__(self):
 
         super().__init__()
 
         self.lstm = nn.LSTM(
-            input_size=INPUT_FEATURES,
+            input_size=30,
             hidden_size=128,
             num_layers=2,
-            batch_first=True
+            batch_first=True,
+            bidirectional=True
         )
 
-        self.fc = nn.Linear(
-            128,
-            1200
-        )
+        self.attention = Attention(128)
 
-    def forward(self, x):
+        self.fc1 = nn.Linear(256,512)
 
-        out, _ = self.lstm(x)
+        self.relu = nn.ReLU()
 
-        out = out[:, -1, :]
+        self.dropout = nn.Dropout(0.3)
 
-        out = self.fc(out)
+        self.fc2 = nn.Linear(512,1200)
 
-        out = out.view(
-            -1,
-            600,
-            2
-        )
+    def forward(self,x):
+
+        outputs,_ = self.lstm(x)
+
+        context = self.attention(outputs)
+
+        out = self.fc1(context)
+
+        out = self.relu(out)
+
+        out = self.dropout(out)
+
+        out = self.fc2(out)
+
+        out = out.view(-1,600,2)
 
         return out
+# =====================================
+# LOAD MODEL
+# =====================================
 
-# =========================
-# LOAD TRAINED MODEL
-# =========================
-
-model = TrajectoryLSTM()
+model = BiLSTMAttention()
 
 model.load_state_dict(
     torch.load(
@@ -74,267 +104,277 @@ model.load_state_dict(
 
 model.eval()
 
-# =========================
-# SELECT TEST SAMPLE
-# =========================
 
-sample_idx = len(X) - 1
+# =====================================
+# SELECT TEST SAMPLE
+# =====================================
+
+sample = 100
 
 input_sequence = torch.tensor(
-    X[sample_idx:sample_idx+1],
+    X[sample:sample+1],
     dtype=torch.float32
 )
 
-actual_future = Y[sample_idx]
+actual_route = Y[sample]
 
-# =========================
-# AI PREDICTION
-# =========================
+
+# =====================================
+# PREDICT
+# =====================================
 
 with torch.no_grad():
 
-    predicted_future = model(
+    predicted_route = model(
         input_sequence
     )
 
-predicted_future = predicted_future.numpy()[0]
+predicted_route = predicted_route.numpy()[0]
 
-obstacle_x = 0.55
-obstacle_y = 0.80
-
-obstacle_radius = 0.05
-
-SAFE_MARGIN = 0.03
 
 # =====================================
-# COLLISION FUNCTION
+# CREATE INS DRIFT
 # =====================================
 
-def collision(point):
+ins_route = actual_route.copy()
 
-    distance = np.sqrt(
-        (point[0] - obstacle_x)**2 +
-        (point[1] - obstacle_y)**2
-    )
-
-    return distance < (
-        obstacle_radius +
-        SAFE_MARGIN
-    )
-
-# =====================================
-# ROUTE REPLANNING
-# =====================================
-
-safe_route = []
-
-for point in predicted_future:
-
-    if collision(point):
-
-        new_point = np.array([
-
-            obstacle_x +
-            obstacle_radius +
-            SAFE_MARGIN,
-
-            obstacle_y +
-            obstacle_radius +
-            SAFE_MARGIN
-
-        ])
-
-        safe_route.append(
-            new_point
-        )
-
-    else:
-
-        safe_route.append(point)
-
-safe_route = np.array(
-    safe_route
-)
-
-# =========================
-# INS DRIFT SIMULATION
-# =========================
-
-ins_future = actual_future.copy()
-
-drift_x = np.linspace(
+ins_route[:, 0] += np.linspace(
     0,
     0.05,
-    len(ins_future)
+    len(ins_route)
 )
 
-drift_y = np.linspace(
+ins_route[:, 1] += np.linspace(
     0,
     0.05,
-    len(ins_future)
+    len(ins_route)
 )
 
-ins_future[:,0] += drift_x
-ins_future[:,1] += drift_y
 
-# =========================
-# METRICS
-# =========================
+# =====================================
+# SONAR DETECTION
+# =====================================
+
+sonar = SonarSensor()
+
+safe_route = replan_route(
+    predicted_route,
+    sonar
+)
+
+
+# =====================================
+# EVALUATION
+# =====================================
 
 ai_rmse = np.sqrt(
     mean_squared_error(
-        actual_future.flatten(),
-        predicted_future.flatten()
+        actual_route,
+        predicted_route
     )
 )
 
 ai_mae = mean_absolute_error(
-    actual_future.flatten(),
-    predicted_future.flatten()
+    actual_route,
+    predicted_route
 )
 
 ins_rmse = np.sqrt(
     mean_squared_error(
-        actual_future.flatten(),
-        ins_future.flatten()
+        actual_route,
+        ins_route
     )
 )
 
 ins_mae = mean_absolute_error(
-    actual_future.flatten(),
-    ins_future.flatten()
+    actual_route,
+    ins_route
 )
 
 print("\n========== RESULTS ==========")
 
-print(f"AI RMSE  : {ai_rmse:.6f}")
-print(f"AI MAE   : {ai_mae:.6f}")
+print("AI RMSE :", ai_rmse)
+print("AI MAE  :", ai_mae)
 
-print(f"INS RMSE : {ins_rmse:.6f}")
-print(f"INS MAE  : {ins_mae:.6f}")
+print("INS RMSE:", ins_rmse)
+print("INS MAE :", ins_mae)
 
-# =========================
-# POSITION ERROR CURVES
-# =========================
 
-ai_error = np.sqrt(
-    np.sum(
-        (actual_future - predicted_future)**2,
-        axis=1
-    )
-)
+# =====================================
+# PLOT
+# =====================================
 
-ins_error = np.sqrt(
-    np.sum(
-        (actual_future - ins_future)**2,
-        axis=1
-    )
-)
-
-# =========================
-# TRAJECTORY PLOT
-# =========================
-
-plt.figure(figsize=(10,8))
+plt.figure(figsize=(10, 8))
 
 plt.plot(
-    actual_future[:,1],
-    actual_future[:,0],
-    'b',
+    actual_route[:, 0],
+    actual_route[:, 1],
     linewidth=3,
+    color="blue",
     label="Actual Route"
 )
 
 plt.plot(
-    ins_future[:,1],
-    ins_future[:,0],
-    'g--',
+    ins_route[:, 0],
+    ins_route[:, 1],
+    "--",
     linewidth=2,
+    color="green",
     label="INS Route"
 )
 
 plt.plot(
-    predicted_future[:,0],
-    predicted_future[:,1],
-    'r',
+    predicted_route[:, 0],
+    predicted_route[:, 1],
+    color="red",
     linewidth=2,
-    label='Predicted Route'
+    label="Predicted Route"
 )
 
 plt.plot(
-    safe_route[:,0],
-    safe_route[:,1],
-    'orange',
+    safe_route[:, 0],
+    safe_route[:, 1],
+    color="orange",
     linewidth=3,
-    label='Safe Route'
+    label="Safe Route"
 )
+
+# =====================================
+# MOVE OBSTACLES FOR VISUALIZATION
+# =====================================
+
+for _ in range(50):
+    sonar.update_obstacles()
+
+# =====================================
+# DRAW OBSTACLES
+# =====================================
+
+for obs in sonar.obstacles:
+
+    circle = plt.Circle(
+        (obs["x"], obs["y"]),
+        obs["radius"],
+        color="saddlebrown",
+        alpha=0.5
+    )
+
+    plt.gca().add_patch(circle)
+
+    plt.text(
+        obs["x"],
+        obs["y"],
+        obs["name"],
+        ha="center",
+        va="center",
+        fontsize=10,
+        color="white",
+        weight="bold"
+    )
+
+    if "vx" in obs and "vy" in obs:
+
+        plt.arrow(
+            obs["x"],
+            obs["y"],
+            obs["vx"] * 300,
+            obs["vy"] * 300,
+            color="black",
+            width=0.0003,
+            head_width=0.006,
+            length_includes_head=True
+        )
+
+        # Future position
+        future_x, future_y = sonar.predict_position(obs, 30)
+
+        plt.scatter(
+            future_x,
+            future_y,
+            marker="x",
+            s=80,
+            color="red"
+        )
+
+        future_circle = plt.Circle(
+            (future_x, future_y),
+            obs["radius"],
+            fill=False,
+            linestyle="--",
+            color="red",
+            linewidth=1.5
+        )
+
+        plt.gca().add_patch(future_circle)
+
+        plt.scatter(
+            actual_route[0,0],
+            actual_route[0,1],
+            color="green",
+            marker="o",
+            s=120,
+            label="Start"
+        )
+
+        plt.scatter(
+            actual_route[-1,0],
+            actual_route[-1,1],
+            color="purple",
+            marker="*",
+            s=220,
+            label="Destination"
+        )
+
+        difference = np.linalg.norm(
+            safe_route - predicted_route,
+            axis=1
+        )
+
+        indices = np.where(difference > 0.01)[0]
+
+        plt.scatter(
+            safe_route[indices,0],
+            safe_route[indices,1],
+            color="red",
+            s=30,
+            label="Avoidance Point"
+        )
+
 
 plt.xlabel("Longitude")
 plt.ylabel("Latitude")
 
 plt.title(
-    "GPS-Denied Maritime Navigation"
-)
-
-circle = Circle(
-
-    (obstacle_x, obstacle_y),
-
-    obstacle_radius,
-
-    color='black',
-
-    fill=False,
-
-    linewidth=3,
-
-    label='Obstacle'
-
-)
-
-plt.gca().add_patch(
-    circle
+    "GPS-Denied Maritime Navigation with Sonar Avoidance"
 )
 
 plt.legend()
+
 plt.grid(True)
 
-plt.savefig(
-    "evaluation_comparison.png",
-    dpi=300
+
+np.save(
+    "actual_route.npy",
+    actual_route
 )
 
-# =========================
-# ERROR PLOT
-# =========================
-
-plt.figure(figsize=(10,6))
-
-plt.plot(
-    ins_error,
-    label="INS Error"
+np.save(
+    "predicted_route.npy",
+    predicted_route
 )
 
-plt.plot(
-    ai_error,
-    label="AI Prediction Error"
+np.save(
+    "safe_route.npy",
+    safe_route
 )
-
-plt.xlabel("Prediction Step")
-plt.ylabel("Position Error")
-
-plt.title(
-    "INS Drift vs AI Prediction Error"
+np.save(
+    "obstacles.npy",
+    sonar.obstacles
 )
-
-plt.legend()
-plt.grid(True)
 
 plt.savefig(
-    "error_comparison.png",
-    dpi=300
+    "navigation_result.png",
+    dpi=300,
+    bbox_inches="tight"
 )
-
 plt.show()
-
-print("\nEvaluation Complete!")
